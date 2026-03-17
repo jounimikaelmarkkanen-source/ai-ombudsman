@@ -336,3 +336,81 @@ class ChatMessage(Base):
 
     # Relationships
     session: Mapped["ChatSession"] = relationship("ChatSession", back_populates="messages")
+
+
+# ---------------------------------------------------------------------------
+# Auth models
+# ---------------------------------------------------------------------------
+
+
+class User(Base):
+    """Admin or municipality user for the admin panel."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Values: "admin" | "municipality_admin" | "user"
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
+    municipality_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("municipalities.id", ondelete="SET NULL"), nullable=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_now)
+
+
+# ---------------------------------------------------------------------------
+# Audit log
+# ---------------------------------------------------------------------------
+
+
+class AuditLog(Base):
+    """Audit trail for all admin actions.
+
+    Records who did what, when, and to which resource.
+    Used for accountability and GDPR compliance.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Values: "create" | "update" | "delete" | "login" | "export" | "publish"
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    # Values: "ai_system" | "municipality" | "fria" | "complaint" | "user"
+    resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    resource_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_now)
+
+
+# ---------------------------------------------------------------------------
+# Analytics
+# ---------------------------------------------------------------------------
+
+
+class AnalyticsEvent(Base):
+    """Usage analytics event for dashboard and reporting.
+
+    Non-personal: no user identifiers stored, only session_id (ephemeral).
+    """
+
+    __tablename__ = "analytics_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    municipality_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("municipalities.id", ondelete="SET NULL"), nullable=True
+    )
+    # Values: "chat_message" | "registry_view" | "system_view" | "complaint_filed"
+    #         | "fria_view" | "search"
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    metadata_json: Mapped[str | None] = mapped_column("metadata", Text, nullable=True)  # JSON
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    language: Mapped[str] = mapped_column(String(5), nullable=False, default="fi")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_now)

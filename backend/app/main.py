@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import create_all_tables
-from app.routers import admin, chat, complaints, health, registry
+from app.routers import admin, auth, chat, complaints, health, registry
 from app.seed.data import seed_if_empty
 
 logging.basicConfig(
@@ -118,8 +118,15 @@ app = FastAPI(
         {
             "name": "admin",
             "description": (
-                "Municipality administration endpoints — require X-Admin-Key header. "
+                "Municipality administration endpoints — require JWT Bearer token or X-Admin-Key header. "
                 "Register AI systems, manage FRIAs, respond to complaints."
+            ),
+        },
+        {
+            "name": "auth",
+            "description": (
+                "Authentication endpoints. Login with email/password to get a JWT token. "
+                "Use 'Authorization: Bearer <token>' header for admin endpoints."
             ),
         },
     ],
@@ -144,6 +151,7 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(registry.router)
 app.include_router(chat.router)
 app.include_router(complaints.router)

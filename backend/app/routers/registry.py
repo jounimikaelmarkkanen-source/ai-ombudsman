@@ -22,6 +22,7 @@ from app.schemas import (
     PaginatedResponse,
 )
 from app.services import registry_service
+from app.services.analytics import track_event
 
 router = APIRouter(prefix="/api/v1", tags=["registry"])
 
@@ -134,6 +135,13 @@ async def list_ai_systems(
         page_size=page_size,
     )
     pages = max(1, (total + page_size - 1) // page_size)
+    await track_event(
+        db,
+        event_type="registry_view",
+        municipality_id=municipality_id,
+        metadata={"page": page, "risk_category": risk_category, "department": department},
+        language=language,
+    )
     return PaginatedResponse(items=items, total=total, page=page, page_size=page_size, pages=pages)
 
 
@@ -173,6 +181,13 @@ async def get_ai_system(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="AI system not found",
         )
+    await track_event(
+        db,
+        event_type="system_view",
+        municipality_id=municipality_id,
+        metadata={"system_id": system_id, "system_name": system.name},
+        language=language,
+    )
     return registry_service.ai_system_to_public(system, language)
 
 
@@ -219,6 +234,13 @@ async def get_fria_assessment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No published FRIA assessment found for this system",
         )
+    await track_event(
+        db,
+        event_type="fria_view",
+        municipality_id=municipality_id,
+        metadata={"system_id": system_id},
+        language=language,
+    )
     return registry_service.fria_to_public(fria, language)
 
 
@@ -261,4 +283,11 @@ async def search_ai_systems(
         page_size=page_size,
     )
     pages = max(1, (total + page_size - 1) // page_size)
+    await track_event(
+        db,
+        event_type="search",
+        municipality_id=municipality_id,
+        metadata={"q": q, "results": total},
+        language=language,
+    )
     return PaginatedResponse(items=items, total=total, page=page, page_size=page_size, pages=pages)

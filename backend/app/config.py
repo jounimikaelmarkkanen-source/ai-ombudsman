@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     # Seed data on startup if DB is empty
     SEED_ON_STARTUP: bool = True
 
+    # JWT authentication
+    JWT_SECRET_KEY: str = "change-this-secret-in-production"
+    JWT_EXPIRE_HOURS: int = 24
+
+    # Analytics
+    ANALYTICS_ENABLED: bool = True
+
     @field_validator("LLM_PROVIDER")
     @classmethod
     def validate_llm_provider(cls, v: str) -> str:

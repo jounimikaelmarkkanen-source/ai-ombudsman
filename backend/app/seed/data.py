@@ -17,7 +17,8 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AISystem, FRIAAssessment, Municipality
+from app.auth import hash_password
+from app.models import AISystem, FRIAAssessment, Municipality, User
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ async def seed_if_empty(db: AsyncSession) -> bool:
 
     logger.info("Seeding database with Tampere demo data...")
     await _seed_tampere(db)
+    await _seed_users(db)
     await db.commit()
     logger.info("Seeding complete")
     return True
@@ -427,6 +429,39 @@ async def _seed_tampere(db: AsyncSession) -> None:
     await _create_fria_daycare(db, daycare.id, tampere.id)
     await _create_fria_building_permit(db, building_permit.id, tampere.id)
     await _create_fria_social_benefits(db, social_benefits.id, tampere.id)
+
+
+async def _seed_users(db: AsyncSession) -> None:
+    """Create default admin users for the demo environment.
+
+    Args:
+        db: Database session.
+    """
+    TAMPERE_ID = "550e8400-e29b-41d4-a716-446655440000"
+
+    admin = User(
+        id="a00e8400-e29b-41d4-a716-446655440001",
+        email="admin@tampere.fi",
+        password_hash=hash_password("admin2026"),
+        name="Ylläpitäjä",
+        role="admin",
+        municipality_id=None,
+        is_active=True,
+    )
+    db.add(admin)
+
+    muni_admin = User(
+        id="a00e8400-e29b-41d4-a716-446655440002",
+        email="ai-tiimi@tampere.fi",
+        password_hash=hash_password("tampere2026"),
+        name="AI-tiimi",
+        role="municipality_admin",
+        municipality_id=TAMPERE_ID,
+        is_active=True,
+    )
+    db.add(muni_admin)
+    await db.flush()
+    logger.info("Default admin users created")
 
 
 async def _create_fria_daycare(

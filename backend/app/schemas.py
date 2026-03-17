@@ -510,3 +510,229 @@ class AdminStats(BaseModel):
     complaints_by_status: dict[str, int]
     total_fria_assessments: int
     total_chat_sessions: int
+
+
+# ---------------------------------------------------------------------------
+# Auth / User schemas
+# ---------------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    """Request body for login."""
+
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1)
+
+
+class UserResponse(BaseModel):
+    """Full user object (admin use)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email: str
+    name: str
+    role: str
+    municipality_id: str | None
+    is_active: bool
+    last_login: datetime | None
+    created_at: datetime | None
+
+
+class LoginResponse(BaseModel):
+    """Successful login response."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class TokenPayload(BaseModel):
+    """Decoded JWT token payload."""
+
+    sub: str
+    role: str
+    municipality_id: str | None = None
+    exp: int
+
+
+class UserCreate(BaseModel):
+    """Request body for creating a user (admin only)."""
+
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    name: str = Field(..., min_length=1, max_length=255)
+    role: str = Field(default="user")
+    municipality_id: str | None = None
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: str) -> str:
+        """Validate user role."""
+        allowed = {"admin", "municipality_admin", "user"}
+        if v not in allowed:
+            raise ValueError(f"role must be one of {allowed}")
+        return v
+
+
+class UserList(BaseModel):
+    """Lightweight user item for list views."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email: str
+    name: str
+    role: str
+    municipality_id: str | None
+    is_active: bool
+    last_login: datetime | None
+
+
+# ---------------------------------------------------------------------------
+# Audit log schemas
+# ---------------------------------------------------------------------------
+
+
+class AuditLogResponse(BaseModel):
+    """Single audit log entry."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str | None
+    action: str
+    resource_type: str
+    resource_id: str | None
+    details: str | None  # raw JSON string
+    ip_address: str | None
+    created_at: datetime
+
+
+class AuditLogList(BaseModel):
+    """Paginated audit log response."""
+
+    items: list[AuditLogResponse]
+    total: int
+    page: int = 1
+    page_size: int = 50
+    pages: int = 1
+
+
+# ---------------------------------------------------------------------------
+# Analytics schemas
+# ---------------------------------------------------------------------------
+
+
+class TopViewedSystem(BaseModel):
+    """Summary of a frequently viewed AI system."""
+
+    id: str | None
+    name: str
+    views: int
+
+
+class DailyCount(BaseModel):
+    """Message or event count for a single day."""
+
+    date: str
+    count: int
+
+
+class DashboardStats(BaseModel):
+    """Full dashboard analytics response."""
+
+    total_chat_sessions: int
+    total_messages: int
+    total_complaints: int
+    total_system_views: int
+    total_fria_assessments: int
+    complaints_by_status: dict[str, int]
+    complaints_by_type: dict[str, int]
+    systems_by_risk: dict[str, int]
+    top_viewed_systems: list[TopViewedSystem]
+    messages_by_day: list[DailyCount]
+    language_distribution: dict[str, int]
+    avg_response_time_hours: float | None
+
+
+class AnalyticsResponse(BaseModel):
+    """Wrapper for analytics dashboard endpoint."""
+
+    stats: DashboardStats
+    popular_questions: list[dict]
+    generated_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# FRIA Wizard schema
+# ---------------------------------------------------------------------------
+
+
+class FRIAWizardCreate(BaseModel):
+    """FRIA creation via the step-by-step wizard.
+
+    Same fields as FRIACreate but overall_risk_level is auto-calculated
+    from the eight category scores if not provided.
+    """
+
+    ai_system_id: str
+    municipality_id: str
+    assessor_name: str = Field(..., min_length=2, max_length=200)
+    assessment_date: date
+    dignity_score: int = Field(..., ge=1, le=5)
+    freedoms_score: int = Field(..., ge=1, le=5)
+    equality_score: int = Field(..., ge=1, le=5)
+    solidarity_score: int = Field(..., ge=1, le=5)
+    citizens_rights_score: int = Field(..., ge=1, le=5)
+    justice_score: int = Field(..., ge=1, le=5)
+    digital_rights_score: int = Field(..., ge=1, le=5)
+    child_rights_score: int = Field(..., ge=1, le=5)
+    summary: str = Field(..., min_length=20)
+    summary_en: str = Field(..., min_length=20)
+    summary_sv: str = Field(..., min_length=20)
+    mitigation_measures: str = Field(..., min_length=20)
+    review_date: date | None = None
+    is_published: bool = True
+
+    def calculate_risk_level(self) -> str:
+        """Auto-calculate overall risk level from category scores.
+
+        Returns:
+            Risk level string: "low" | "medium" | "high" | "critical".
+        """
+        scores = [
+            self.dignity_score,
+            self.freedoms_score,
+            self.equality_score,
+            self.solidarity_score,
+            self.citizens_rights_score,
+            self.justice_score,
+            self.digital_rights_score,
+            self.child_rights_score,
+        ]
+        avg = sum(scores) / len(scores)
+        max_score = max(scores)
+
+        # Critical if any score is 5 or average >= 4.0
+        if max_score == 5 or avg >= 4.0:
+            return "critical"
+        # High if average >= 3.0 or two+ scores are 4+
+        if avg >= 3.0 or sum(1 for s in scores if s >= 4) >= 2:
+            return "high"
+        # Medium if average >= 2.0
+        if avg >= 2.0:
+            return "medium"
+        return "low"
+
+
+# ---------------------------------------------------------------------------
+# Export format
+# ---------------------------------------------------------------------------
+
+
+class ExportFormat(str):
+    """Supported export format values."""
+
+    CSV = "csv"
+    JSON = "json"

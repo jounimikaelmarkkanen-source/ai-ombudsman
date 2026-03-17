@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.schemas import ComplaintCreate, ComplaintResponse, ComplaintStatus
 from app.services import registry_service
+from app.services.analytics import track_event
 from app.services.complaint_router import ComplaintRouterService
 
 router = APIRouter(prefix="/api/v1", tags=["complaints"])
@@ -81,6 +82,14 @@ async def file_complaint(
         municipality_id=municipality_id,
         body=body,
         ai_system=ai_system,
+    )
+
+    await track_event(
+        db,
+        event_type="complaint_filed",
+        municipality_id=municipality_id,
+        metadata={"type": body.type, "has_system": body.ai_system_id is not None},
+        language=body.citizen_language,
     )
 
     return status_response

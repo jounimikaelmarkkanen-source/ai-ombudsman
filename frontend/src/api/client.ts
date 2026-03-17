@@ -45,6 +45,7 @@ export interface AISystem {
   sourceCodeUrl?: string;
   euAiActArticles?: string[];
   tags?: string[];
+  makesAutomatedDecisions?: boolean;
 }
 
 export interface FRIARightsCategory {
@@ -83,6 +84,7 @@ export interface ChatResponse {
     label: string;
     href: string;
   }>;
+  euArticleRefs?: string[];
 }
 
 export interface ComplaintCreate {
@@ -120,7 +122,9 @@ export interface Stats {
   openComplaints: number;
   resolvedComplaints: number;
   chatSessions: number;
+  friaAssessments?: number;
   systemsByRisk: Record<RiskLevel, number>;
+  complaintsByStatus?: Record<ComplaintStatus, number>;
   recentComplaints: Array<{
     referenceCode: string;
     type: ComplaintType;
@@ -128,6 +132,33 @@ export interface Stats {
     municipalityName: string;
     createdAt: string;
   }>;
+  recentActivity?: Array<{
+    timestamp: string;
+    action: string;
+    subject?: string;
+    user?: string;
+  }>;
+  languageDistribution?: Record<string, number>;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: "admin" | "user";
+  active: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  user?: string;
+  subject?: string;
+  details?: string;
+  ipAddress?: string;
 }
 
 // ─── Error handling ───────────────────────────────────────────────────────────
@@ -142,17 +173,66 @@ export class ApiError extends Error {
   }
 }
 
+// ─── Token management ─────────────────────────────────────────────────────────
+
+const TOKEN_KEY = "admin-jwt-token";
+const API_KEY_SESSION = "admin-api-key";
+
+export function getToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string): void {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(API_KEY_SESSION);
+}
+
+export function isAuthenticated(): boolean {
+  return !!getToken() || !!sessionStorage.getItem(API_KEY_SESSION);
+}
+
+// ─── HTTP helper ──────────────────────────────────────────────────────────────
+
 async function fetchJson<T>(
   path: string,
-  options?: RequestInit
+  options?: RequestInit & { apiKey?: string }
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+
+  const token = getToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  if (options?.apiKey) {
+    headers["X-API-Key"] = options.apiKey;
+  }
+
+  // Copy extra headers from options
+  if (options?.headers) {
+    const extra = options.headers as Record<string, string>;
+    Object.assign(headers, extra);
+  }
+
+  const { apiKey: _unused, headers: _headers, ...rest } = options ?? {};
+  void _unused;
+  void _headers;
+
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
-    ...options,
+    headers,
+    ...rest,
   });
+
+  if (response.status === 401) {
+    clearToken();
+    throw new ApiError(401, "Unauthorized");
+  }
 
   if (!response.ok) {
     let detail = `HTTP ${response.status}`;
@@ -166,6 +246,33 @@ async function fetchJson<T>(
   }
 
   return response.json() as Promise<T>;
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+export interface LoginResponse {
+  token: string;
+  user: AdminUser;
+}
+
+export async function login(email: string, password: string): Promise<LoginResponse> {
+  const res = await fetchJson<LoginResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  setToken(res.token);
+  return res;
+}
+
+export async function getMe(): Promise<AdminUser> {
+  return fetchJson<AdminUser>("/auth/me");
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await fetchJson<void>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
 }
 
 // ─── Municipalities ───────────────────────────────────────────────────────────
@@ -205,6 +312,39 @@ export async function getSystemFRIA(
 export async function searchSystems(query: string): Promise<AISystem[]> {
   const params = new URLSearchParams({ q: query });
   return fetchJson<AISystem[]>(`/systems/search?${params.toString()}`);
+}
+
+export async function createSystem(
+  municipalityId: string,
+  data: Omit<AISystem, "id" | "municipalityId">
+): Promise<AISystem> {
+  return fetchJson<AISystem>(`/municipalities/${municipalityId}/systems`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateSystem(
+  municipalityId: string,
+  systemId: string,
+  data: Partial<AISystem>
+): Promise<AISystem> {
+  return fetchJson<AISystem>(
+    `/municipalities/${municipalityId}/systems/${systemId}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }
+  );
+}
+
+export async function deleteSystem(
+  municipalityId: string,
+  systemId: string
+): Promise<void> {
+  await fetchJson<void>(`/municipalities/${municipalityId}/systems/${systemId}`, {
+    method: "DELETE",
+  });
 }
 
 // ─── Chat ─────────────────────────────────────────────────────────────────────
@@ -248,31 +388,132 @@ export async function getComplaintStatus(
   );
 }
 
+export async function getComplaints(apiKey: string): Promise<ComplaintStatusResponse[]> {
+  return fetchJson<ComplaintStatusResponse[]>("/admin/complaints", { apiKey });
+}
+
+export async function updateComplaintStatus(
+  referenceCode: string,
+  status: ComplaintStatus,
+  resolution?: string,
+  apiKey?: string
+): Promise<ComplaintStatusResponse> {
+  return fetchJson<ComplaintStatusResponse>(
+    `/complaints/${referenceCode}/status`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ status, resolution }),
+      apiKey,
+    }
+  );
+}
+
+// ─── FRIA ─────────────────────────────────────────────────────────────────────
+
+export async function createFRIA(
+  municipalityId: string,
+  systemId: string,
+  data: Partial<FRIAAssessment>
+): Promise<FRIAAssessment> {
+  return fetchJson<FRIAAssessment>(
+    `/municipalities/${municipalityId}/systems/${systemId}/fria`,
+    {
+      method: "POST",
+      body: JSON.stringify(data),
+    }
+  );
+}
+
+export async function updateFRIA(
+  municipalityId: string,
+  systemId: string,
+  data: Partial<FRIAAssessment>
+): Promise<FRIAAssessment> {
+  return fetchJson<FRIAAssessment>(
+    `/municipalities/${municipalityId}/systems/${systemId}/fria`,
+    {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }
+  );
+}
+
 // ─── Admin ────────────────────────────────────────────────────────────────────
 
 export async function getStats(apiKey: string): Promise<Stats> {
-  return fetchJson<Stats>("/admin/stats", {
-    headers: {
-      "X-API-Key": apiKey,
-    },
-  });
+  return fetchJson<Stats>("/admin/stats", { apiKey });
 }
 
 export async function seedData(apiKey: string): Promise<{ message: string }> {
   return fetchJson<{ message: string }>("/admin/seed", {
     method: "POST",
-    headers: {
-      "X-API-Key": apiKey,
-    },
+    apiKey,
   });
 }
 
 export async function exportRegistry(
   apiKey: string
 ): Promise<{ url: string }> {
-  return fetchJson<{ url: string }>("/admin/export", {
-    headers: {
-      "X-API-Key": apiKey,
-    },
+  return fetchJson<{ url: string }>("/admin/export", { apiKey });
+}
+
+export async function exportSystemsCSV(apiKey: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/admin/export/systems.csv`, {
+    headers: { "X-API-Key": apiKey },
   });
+  return response.blob();
+}
+
+export async function exportComplaintsCSV(apiKey: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE}/admin/export/complaints.csv`, {
+    headers: { "X-API-Key": apiKey },
+  });
+  return response.blob();
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+export async function getUsers(apiKey: string): Promise<AdminUser[]> {
+  return fetchJson<AdminUser[]>("/admin/users", { apiKey });
+}
+
+export async function createUser(
+  apiKey: string,
+  data: { email: string; name: string; role: "admin" | "user"; password: string }
+): Promise<AdminUser> {
+  return fetchJson<AdminUser>("/admin/users", {
+    method: "POST",
+    body: JSON.stringify(data),
+    apiKey,
+  });
+}
+
+export async function deactivateUser(apiKey: string, userId: string): Promise<void> {
+  await fetchJson<void>(`/admin/users/${userId}/deactivate`, {
+    method: "POST",
+    apiKey,
+  });
+}
+
+// ─── Analytics ────────────────────────────────────────────────────────────────
+
+export async function getDashboardStats(apiKey: string): Promise<Stats> {
+  return getStats(apiKey);
+}
+
+export async function getAuditLog(
+  apiKey: string,
+  params?: { action?: string; user?: string; from?: string; to?: string; page?: number }
+): Promise<{ entries: AuditLogEntry[]; total: number }> {
+  const query = new URLSearchParams();
+  if (params?.action) query.set("action", params.action);
+  if (params?.user) query.set("user", params.user);
+  if (params?.from) query.set("from", params.from);
+  if (params?.to) query.set("to", params.to);
+  if (params?.page) query.set("page", String(params.page));
+  const qs = query.toString();
+  return fetchJson<{ entries: AuditLogEntry[]; total: number }>(
+    `/admin/audit-log${qs ? `?${qs}` : ""}`,
+    { apiKey }
+  );
 }

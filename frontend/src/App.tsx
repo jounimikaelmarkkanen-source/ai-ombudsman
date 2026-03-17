@@ -7,6 +7,8 @@ import SystemDetailPage from "./pages/SystemDetailPage";
 import ComplaintPage from "./pages/ComplaintPage";
 import AdminPage from "./pages/AdminPage";
 import AboutPage from "./pages/AboutPage";
+import FRIAWizardPage from "./pages/FRIAWizardPage";
+import { ToastProvider } from "./components/Toast";
 
 function NotFound() {
   return (
@@ -27,23 +29,27 @@ function NotFound() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path="/chat/:municipalityId" element={<ChatPage />} />
-        <Route path="/registry" element={<RegistryPage />} />
-        <Route path="/registry/:municipalityId" element={<RegistryPage />} />
-        <Route
-          path="/registry/:municipalityId/system/:systemId"
-          element={<SystemDetailPage />}
-        />
-        <Route path="/complaint" element={<ComplaintPage />} />
-        <Route path="/complaint/:referenceCode" element={<ComplaintPage />} />
-        <Route path="/admin" element={<AdminPage />} />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <ToastProvider>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/chat/:municipalityId" element={<ChatPage />} />
+          <Route path="/registry" element={<RegistryPage />} />
+          <Route path="/registry/:municipalityId" element={<RegistryPage />} />
+          <Route
+            path="/registry/:municipalityId/system/:systemId"
+            element={<SystemDetailPage />}
+          />
+          <Route path="/complaint" element={<ComplaintPage />} />
+          <Route path="/complaint/:referenceCode" element={<ComplaintPage />} />
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/fria-wizard" element={<FRIAWizardPage />} />
+          <Route path="/admin/fria-wizard/:systemId" element={<FRIAWizardPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </ToastProvider>
   );
 }

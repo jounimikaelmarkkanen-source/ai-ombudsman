@@ -16,13 +16,14 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.models import ChatMessage, ChatSession
 from app.schemas import ChatRequest, ChatResponse
 from app.services import registry_service
+from app.services.analytics import track_event
 from app.services.explainer import ExplainerService
 from app.services.llm import get_llm_provider
-from app.config import settings
 
 router = APIRouter(prefix="/api/v1", tags=["chat"])
 
@@ -86,13 +87,13 @@ async def chat(
         db.add(session)
         await db.flush()
 
-    # Retrieve conversation history for context (last 6 messages)
+    # Retrieve conversation history for context (last 10 messages)
     from sqlalchemy import select, desc
     history_result = await db.execute(
         select(ChatMessage)
         .where(ChatMessage.session_id == session.id)
         .order_by(desc(ChatMessage.created_at))
-        .limit(6)
+        .limit(10)
     )
     history = list(reversed(history_result.scalars().all()))
 
@@ -142,6 +143,16 @@ async def chat(
         )
         for s in explanation.referenced_systems
     ]
+
+    # Track analytics event (non-blocking)
+    await track_event(
+        db,
+        event_type="chat_message",
+        municipality_id=municipality_id,
+        metadata={"message_len": len(request.message), "session_id": session.id},
+        session_id=session.id,
+        language=language,
+    )
 
     return ChatResponse(
         response=explanation.response_text,
